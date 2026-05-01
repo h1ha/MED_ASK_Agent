@@ -1,0 +1,235 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>慢病管理 CDSS 助理 - 工业级演示版</title>
+    <!-- 引入核心库 -->
+    <script src="https://unpkg.com/vue@3/dist/vue.global.js"></script>
+    <script src="https://unpkg.com/axios/dist/axios.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- 引入 Markdown 解析器 -->
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    <!-- 引入图标库 -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+    <style>
+        body { font-family: 'Inter', sans-serif; }
+        .markdown-body h3 { font-weight: bold; margin: 1.2em 0 0.5em; border-left: 4px solid #2563eb; padding-left: 10px; color: #1e40af; background: #eff6ff; }
+        .markdown-body p { margin-bottom: 0.8em; line-height: 1.6; }
+        .markdown-body strong { color: #1e3a8a; font-weight: 700; }
+        .markdown-body ul { list-style-type: disc; margin-left: 1.5em; margin-bottom: 1em; }
+        .markdown-body li { margin-bottom: 0.4em; }
+        /* 呼吸灯效果 */
+        .pulse-red { animation: pulse 2s infinite; background-color: #ef4444; }
+        @keyframes pulse { 0% { opacity: 1; } 50% { opacity: 0.4; } 100% { opacity: 1; } }
+        /* 滚动条美化 */
+        ::-webkit-scrollbar { width: 6px; }
+        ::-webkit-scrollbar-track { background: transparent; }
+        ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 10px; }
+    </style>
+</head>
+<body class="bg-slate-50 h-screen overflow-hidden text-slate-900">
+    <div id="app" class="flex h-full w-full p-4 gap-4">
+        <!-- 左侧：工作区 -->
+        <div class="flex-1 flex flex-col h-full bg-white shadow-xl rounded-3xl overflow-hidden border border-slate-200">
+            <!-- 顶部导航 -->
+            <header class="h-16 border-b flex items-center justify-between px-6 bg-white shrink-0">
+                <div class="flex items-center gap-3">
+                    <div class="bg-blue-600 p-2 rounded-xl">
+                        <i data-lucide="stethoscope" class="text-white w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <h1 class="font-bold text-lg text-slate-800 leading-tight">医疗 Agent 决策系统</h1>
+                        <p class="text-[10px] text-slate-400 font-bold uppercase tracking-widest">Powered by LangGraph & DeepSeek</p>
+                    </div>
+                </div>
+                <div class="flex items-center gap-4">
+                    <div class="flex items-center gap-2 px-3 py-1 bg-green-50 text-green-600 rounded-full text-xs font-bold border border-green-100">
+                        <span class="w-2 h-2 bg-green-500 rounded-full animate-pulse"></span> FastAPI Online
+                    </div>
+                </div>
+            </header>
+            
+            <!-- 聊天区域 -->
+            <main id="chat-container" class="flex-1 overflow-y-auto p-6 space-y-6 bg-slate-50/30">
+                <div v-for="(msg, i) in messages" :key="i" 
+                     :class="['flex w-full animate-in fade-in slide-in-from-bottom-2 duration-300', msg.role === 'user' ? 'justify-end' : 'justify-start']">
+                    
+                    <div v-if="msg.role === 'ai'" class="w-9 h-9 rounded-xl bg-blue-600 flex items-center justify-center mr-3 shrink-0 shadow-lg">
+                        <i data-lucide="bot" class="w-5 h-5 text-white"></i>
+                    </div>
+
+                    <div :class="['max-w-[85%] rounded-2xl px-5 py-4 shadow-sm transition-all', 
+                                msg.role === 'user' ? 'bg-blue-600 text-white rounded-tr-none' : 'bg-white border border-slate-200 text-slate-700 rounded-tl-none']">
+                        <div v-if="msg.role === 'ai'" class="markdown-body text-sm leading-relaxed" v-html="renderMarkdown(msg.content)"></div>
+                        <div v-else class="text-sm font-semibold leading-relaxed">{{ msg.content }}</div>
+                    </div>
+                </div>
+                <!-- 加载占位 -->
+                <div v-if="loading" class="flex items-center gap-3 text-blue-500 text-xs font-bold pl-12">
+                    <i data-lucide="loader-2" class="w-4 h-4 animate-spin"></i> LangGraph 正在编排推理...
+                </div>
+            </main>
+
+            <!-- 输入框 -->
+            <footer class="p-6 border-t bg-white shrink-0">
+                <div class="relative flex items-center bg-slate-100 rounded-2xl p-1.5 shadow-inner focus-within:ring-2 focus-within:ring-blue-500/20 transition-all border border-slate-200">
+                    <input v-model="query" @keyup.enter="sendMessage" 
+                           class="flex-1 bg-transparent px-4 py-3 text-sm font-medium focus:outline-none placeholder-slate-400" 
+                           placeholder="描述患者症状，例如：我最近头痛眩晕..." />
+                    <button @click="sendMessage" 
+                            class="bg-blue-600 hover:bg-blue-700 text-white w-12 h-12 rounded-xl transition shadow-lg flex items-center justify-center">
+                        <i data-lucide="send" class="w-5 h-5"></i>
+                    </button>
+                </div>
+                <div class="flex justify-between items-center mt-3 px-1">
+                    <p class="text-[10px] text-slate-400 italic">本建议基于临床指南，不作为最终诊断</p>
+                    <div class="flex gap-2">
+                         <span class="text-[9px] font-bold bg-slate-200 text-slate-500 px-1.5 rounded">RAG</span>
+                         <span class="text-[9px] font-bold bg-slate-200 text-slate-500 px-1.5 rounded">KG</span>
+                    </div>
+                </div>
+            </footer>
+        </div>
+
+        <!-- 右侧：数字化临床看板 (MCP 展示区) -->
+        <aside class="w-[360px] flex flex-col gap-4 shrink-0 h-full overflow-hidden">
+            <!-- 实时体征卡片 -->
+            <div class="bg-white p-6 rounded-3xl shadow-lg border border-slate-200 flex flex-col gap-4">
+                <div class="flex items-center gap-2 mb-2">
+                    <i data-lucide="activity" class="text-blue-600 w-5 h-5"></i>
+                    <h2 class="text-xs font-black text-slate-500 tracking-widest uppercase">实时体征数据 (MCP)</h2>
+                </div>
+                
+                <div :class="['p-5 rounded-2xl border-2 transition-all duration-700', 
+                            vitals.status === 'hypertension' ? 'bg-red-50 border-red-200 shadow-inner' : 'bg-blue-50 border-blue-100']">
+                    <div class="flex justify-between items-center mb-2">
+                        <span class="text-[10px] font-bold text-slate-400 uppercase">Blood Pressure</span>
+                        <span v-if="vitals.status === 'hypertension'" class="flex items-center gap-1 text-[10px] font-black text-red-600 px-2 py-0.5 bg-white rounded-full border border-red-200">
+                             <span class="w-1.5 h-1.5 pulse-red rounded-full"></span> 异常告警
+                        </span>
+                    </div>
+                    <div class="flex items-baseline gap-1">
+                        <span :class="['text-4xl font-black tabular-nums', vitals.status === 'hypertension' ? 'text-red-600' : 'text-blue-600']">{{ vitals.blood_pressure.split(' ')[0] }}</span>
+                        <span class="text-xs text-slate-400 font-bold">mmHg</span>
+                    </div>
+                </div>
+
+                <div class="p-5 rounded-2xl bg-slate-50 border border-slate-100">
+                    <div class="text-[10px] font-bold text-slate-400 uppercase mb-2">Blood Sugar</div>
+                    <div class="flex items-baseline gap-1">
+                        <span class="text-4xl font-black text-slate-700 tabular-nums">{{ vitals.blood_sugar.split(' ')[0] }}</span>
+                        <span class="text-xs text-slate-400 font-bold">mmol/L</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- 数据源状态 -->
+            <div class="bg-slate-800 p-6 rounded-3xl text-white shadow-xl flex-1">
+                <h3 class="text-[10px] font-black text-slate-500 tracking-widest uppercase mb-6">Backend Orchestration</h3>
+                <div class="space-y-5">
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="database" class="w-3.5 h-3.5 text-blue-400"></i>
+                            <span class="text-xs font-medium text-slate-300">Neo4j (KG)</span>
+                        </div>
+                        <span class="text-[10px] font-mono text-blue-400 bg-blue-400/10 px-2 py-0.5 rounded border border-blue-400/20">CONNECTED</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="layers" class="w-3.5 h-3.5 text-indigo-400"></i>
+                            <span class="text-xs font-medium text-slate-300">Milvus (RAG)</span>
+                        </div>
+                        <span class="text-[10px] font-mono text-indigo-400 bg-indigo-400/10 px-2 py-0.5 rounded border border-indigo-400/20">INDEXED</span>
+                    </div>
+                    <div class="flex items-center justify-between">
+                        <div class="flex items-center gap-2">
+                            <i data-lucide="git-graph" class="w-3.5 h-3.5 text-green-400"></i>
+                            <span class="text-xs font-medium text-slate-300">LangGraph</span>
+                        </div>
+                        <span class="text-[10px] font-mono text-green-400 bg-green-400/10 px-2 py-0.5 rounded border border-green-400/20">ACTIVE</span>
+                    </div>
+                </div>
+
+                <div class="mt-8 p-4 bg-slate-700/30 rounded-2xl border border-slate-700">
+                    <div class="flex items-center gap-2 mb-2">
+                        <div class="w-1.5 h-1.5 bg-green-400 rounded-full animate-pulse"></div>
+                        <span class="text-[10px] font-bold text-slate-200 uppercase tracking-tighter">System Output (Realtime)</span>
+                    </div>
+                    <div class="text-[10px] text-slate-500 font-mono leading-relaxed">
+                        > Initializing symptoms extract...<br/>
+                        > Querying CMeKG triple stores...<br/>
+                        > Top-K RAG retrieval complete...
+                    </div>
+                </div>
+            </div>
+        </aside>
+    </div>
+
+    <script>
+        const { createApp, ref, onMounted, nextTick } = Vue;
+
+        createApp({
+            setup() {
+                const query = ref('');
+                const messages = ref([{ 
+                    role: 'ai', 
+                    content: '### 系统初始化完成\n您好！我是慢病管理临床决策助理。我已同步您的实时体征并加载了《国家基层诊疗指南》知识库。您可以向我描述症状或咨询用药。' 
+                }]);
+                const vitals = ref({ blood_pressure: '129/82 mmHg', blood_sugar: '5.4 mmol/L', status: 'normal' });
+                const loading = ref(false);
+
+                // 模拟获取体征接口
+                const fetchVitals = async () => {
+                    try {
+                        const res = await axios.get('http://localhost:8000/vitals/user_123');
+                        vitals.value = res.data;
+                        nextTick(() => lucide.createIcons());
+                    } catch (e) { console.error("体征同步失败"); }
+                };
+
+                const sendMessage = async () => {
+                    if (!query.value || loading.value) return;
+                    const userMsg = query.value;
+                    messages.value.push({ role: 'user', content: userMsg });
+                    query.value = '';
+                    loading.value = true;
+                    scrollToBottom();
+
+                    try {
+                        // 【关键改动】对接你提供的 main.py 接口 /med
+                        const res = await axios.post('http://localhost:8000/med', {
+                            query: userMsg
+                        });
+                        // 【关键改动】字段从 answer 改为 response
+                        messages.value.push({ role: 'ai', content: res.data.response });
+                    } catch (e) {
+                        messages.value.push({ role: 'ai', content: '### ⚠️ 网络连接异常\n无法连接到后端逻辑引擎，请检查 FastAPI 服务状态。' });
+                    } finally {
+                        loading.value = false;
+                        scrollToBottom();
+                        nextTick(() => lucide.createIcons());
+                    }
+                };
+
+                const renderMarkdown = (text) => marked.parse(text);
+
+                const scrollToBottom = () => {
+                    nextTick(() => {
+                        const container = document.getElementById('chat-container');
+                        container.scrollTop = container.scrollHeight;
+                    });
+                };
+
+                onMounted(() => {
+                    fetchVitals();
+                    lucide.createIcons();
+                });
+
+                return { query, messages, vitals, loading, sendMessage, renderMarkdown };
+            }
+        }).mount('#app');
+    </script>
+</body>
+</html>
