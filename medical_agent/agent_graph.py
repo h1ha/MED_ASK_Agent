@@ -24,7 +24,7 @@ class MedicalEngine:
         # 1. 初始化 DeepSeek (大语言模型)
         self.llm = ChatOpenAI(
             model='deepseek-chat', 
-            openai_api_key='sk-b18a3781ec3140ab8146f47b001db607', 
+            openai_api_key='your_deepseek_api_key_here', 
             openai_api_base='https://api.deepseek.com/v1',
             temperature=0
         )
@@ -34,7 +34,7 @@ class MedicalEngine:
         self.kg = Neo4jGraph(
             url="bolt://localhost:7687", 
             username="neo4j", 
-            password="12345678",
+            password="your_neo4j_password_here",
             enhanced_schema=False 
         )
 
@@ -50,7 +50,7 @@ class MedicalEngine:
         # 4. 初始化 Jina Embeddings (向量模型)
         # 维度设为 768，确保与你创建 Collection 时一致
         self.embeddings = JinaEmbeddings(
-            jina_api_key="jina_51393a0887ca41789c7066c666173894Wx6esJox4-tzhzBhcL4r_lphafQP", 
+            jina_api_key="your_jina_api_key_here", 
             model_name="jina-embeddings-v2-base-zh"
         )
 

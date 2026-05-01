@@ -3,7 +3,7 @@ from langchain_community.embeddings import JinaEmbeddings
 import time
 
 # 1. 配置参数
-JINA_KEY = "jina_51393a0887ca41789c7066c666173894Wx6esJox4-tzhzBhcL4r_lphafQP"
+JINA_KEY = "your_jina_api_key_here"  # 替换为你的 Jina API Key
 COLLECTION_NAME = "medical"
 DB_NAME = "medical"
 
